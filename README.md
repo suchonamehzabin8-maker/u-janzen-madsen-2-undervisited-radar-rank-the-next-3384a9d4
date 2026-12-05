@@ -2,39 +2,41 @@
 [![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/suchonamehzabin8-maker/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 [![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/suchonamehzabin8-maker/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
-# Undervisited Radar: Rank the Next Roblox Breakout
+# Undervisited Radar
 
-An offline program (`main.ts`, Node.js 22) that reads a snapshot of game
-records from `/input/<id>.in` and writes a ranked shortlist of at most 10
-game ids to `/output/<id>.out`: the games under 25,000 visits most likely to
-reach 100,000 visits within the next 30 days, likeliest first.
+Ranks the games under 25,000 visits that are likeliest to pass 100,000 visits
+within 30 days of a snapshot, and writes a shortlist of at most 10 game ids
+per snapshot (`/input/<id>.in` → `/output/<id>.out`).
 
 ## Approach
 
-For each eligible game the program builds features from its daily-visit
-series: spike-cleaned log-growth slopes over 5/7/10/14-day windows, sustained
-growth and log-linear fit quality, the recent level versus the daily rate
-needed to break out, and mechanistic 30-day projections in which growth
-persists for a staying-power-dependent duration (staying power is proxied by
-favorites share and average session length) or decays exponentially. Shape
-features (largest-day share, drop from peak, variability, last-day spike)
-separate genuine growers from one-day spikes and fading launches.
+The model was fitted offline on the 12 public practice snapshots, with every
+calibration step done on leave-one-snapshot-out predictions so the shipped
+constants never saw the week they are judged on in calibration.
 
-Breakout probability comes from an ensemble fitted on the 12 public practice
-snapshots: ridge regression on log(future visits / needed visits), logistic
-regression on the breakout label, and a small gradient-boosted tree ensemble.
-Each model is Platt-calibrated on leave-one-snapshot-out predictions; the
-weighted average (3:2:1) is recalibrated (out-of-fold AUC 0.942).
+- **Features (47 per game).** From the spike-cleaned daily-visit series:
+  log-growth slopes over 5/7/10/14-day windows and their fit quality,
+  mechanistic 30-day projections (growth persisting for a
+  staying-power-dependent duration, or decaying exponentially), the recent
+  level against the daily rate needed to break out, and shape features
+  (largest-day share, drop from peak, variability, last-day spike). Staying
+  power is proxied by favorites share and average session length, the two
+  signals the simulation ties to how long growth lasts.
+- **Breakout probability.** An ensemble of ridge regression on
+  log(future visits / needed visits), logistic regression on the breakout
+  label, and a 140-tree gradient-boosted ensemble. Each model is
+  Platt-calibrated on out-of-fold predictions; the weighted average (3:2:1)
+  is recalibrated once more (out-of-fold AUC 0.942).
+- **Week level.** Platform drift (established games' daily totals) and the
+  eligible games' growth distribution feed a count model and a
+  P(nothing breaks out) model. Probabilities are shifted to match the
+  expected count and damped on none-like weeks; past a P(none) threshold
+  the answer is an empty list.
+- **List length.** Chosen per snapshot by seeded Monte Carlo: breakout sets
+  are simulated from the calibrated probabilities and the length (0–10)
+  maximizing expected points under the exact scoring rule wins, so quiet
+  weeks get short lists and viral weeks get all ten.
 
-A week-level model estimates the expected breakout count and the probability
-that nothing breaks out, from platform drift (established games' daily
-totals) and the eligible games' growth distribution. Probabilities are
-shifted to match the expected count and scaled down on none-like weeks, and
-the list length (0–10) is chosen by seeded Monte Carlo maximizing expected
-points under the exact scoring rule — so weeks where nothing is likely to
-break out produce an empty list. In leave-one-snapshot-out cross-validation
-the program passes 9/9 breakout weeks at the 0.2 bar, 8/9 at 0.4 and 7/9 at
-0.6, and returns an empty list for all 3 no-breakout weeks.
-
-The program is deterministic (fixed Monte Carlo seed), handles short or
-partial histories, and runs each case in well under the 2-second cap.
+The program is deterministic (fixed seed), uses only the Node standard
+library, and answers each case in well under the time cap. Short or partial
+histories and empty inputs are handled gracefully.
